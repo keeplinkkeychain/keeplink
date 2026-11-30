@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KeepLink Keychain</title>
+<meta name="theme-color" content="#4f6353">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#f4f0ea;--card:#fff;--ink:#22302a;--mute:#6b7a72;--g:#6f8272;--gd:#4f6353;--line:#dde3dc;--warn:#b5651d;--ok:#2e7d4f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1a211d;--card:#242d28;--ink:#eef2ee;--mute:#9fb0a5;--g:#8fa793;--gd:#a9c0ad;--line:#38443d;--warn:#e0a060;--ok:#6fcf97;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#1a211d;--card:#242d28;--ink:#eef2ee;--mute:#9fb0a5;--g:#8fa793;--gd:#a9c0ad;--line:#38443d;--warn:#e0a060;--ok:#6fcf97;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.45}
+header{padding:18px 16px 8px;max-width:560px;margin:0 auto}
+h1{margin:0;font-size:24px}.tag{color:var(--mute);font-style:italic;margin:2px 0 0}
+nav{display:flex;gap:6px;max-width:560px;margin:8px auto;padding:0 16px}
+nav button{flex:1;padding:10px 4px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;font-size:14px}
+nav button.on{background:var(--g);color:#fff;border-color:var(--g)}
+main{max-width:560px;margin:0 auto;padding:8px 16px 40px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+input,textarea{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}
+.btn{margin-top:12px;width:100%;padding:12px;border:0;border-radius:10px;background:var(--g);color:#fff;font-size:16px;font-weight:600}
+.btn.alt{background:transparent;color:var(--gd);border:1px solid var(--g)}
+.btn:disabled{opacity:.6}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600;color:#fff}
+.registered{background:var(--g)}.found{background:var(--warn)}.returned{background:var(--ok)}
+.row{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.qr{background:#fff;padding:6px;border-radius:8px;flex:none}
+.note{font-size:13px;color:var(--mute)}.msg{padding:10px;border-radius:10px;background:var(--bg);margin-top:8px}
+.priv{color:var(--ok);font-weight:600}
+.banner{background:var(--warn);color:#fff;border-radius:10px;padding:8px 12px;font-size:13px;margin-bottom:12px}
+</style>
+</head>
+<body>
+<header><h1>🔗 KeepLink Keychain</h1><p class="tag">Your Property, Your Privacy</p></header>
+<nav>
+<button id="t-owner" class="on" onclick="tab('owner')">My Items</button>
+<button id="t-finder" onclick="tab('finder')">I Found Something</button>
+</nav>
+<main id="app"></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+// Firebase Realtime Database ka URL yahan paste karein, e.g. 'https://myapp-default-rtdb.firebaseio.com'
+// Khali chhorein to app sirf ek phone par demo mode me chalegi.
+var DB='';
+var items=[],cur='owner',fst=null,tr={};
+try{items=JSON.parse(localStorage.getItem('kl_items')||'[]')}catch(e){items=[]}
+function save(){try{localStorage.setItem('kl_items',JSON.stringify(items))}catch(e){}}
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function $(id){return document.getElementById(id)}
+function api(p,m,b){return fetch(DB+'/'+p+'.json',{method:m||'GET',body:b===undefined?undefined:JSON.stringify(b)}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})}
+function find(c){return items.filter(function(i){return i.code==c})[0]}
+function tab(t){cur=t;$('t-owner').className=t=='owner'?'on':'';$('t-finder').className=t=='finder'?'on':'';render()}
+function mk(){var a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',r=crypto.getRandomValues(new Uint8Array(6)),s='';for(var i=0;i<6;i++)s+=a[r[i]%32];return 'KL-'+s}
+function netErr(){alert('Could not reach the server. Check your internet and try again.')}
+function addItem(){
+ var n=$('n').value.trim(),o=$('o').value.trim(),c=$('c').value.trim(),q=$('q').value.trim(),a=$('a').value.trim();
+ if(!n||!o||!c||!q||!a){alert('Please fill in every field.');return}
+ var it={code:mk(),name:n,owner:o,contact:c,q:q,a:a.toLowerCase(),status:'registered',report:null,verified:false,ownerOk:false,finderOk:false};
+ var done=function(){items.unshift(it);save();render()};
+ if(!DB){while(find(it.code))it.code=mk();return done()}
+ var go=function(k){api('items/'+it.code,'PUT',{name:n,t:Date.now()}).then(done).catch(function(){if(k>0){it.code=mk();go(k-1)}else netErr()})};
+ go(3)
+}
+function report(){
+ var c=$('fc').value.trim().toUpperCase(),r={msg:$('fm').value.trim()||'I found your item.',contact:$('fp').value.trim(),time:new Date().toLocaleString()};
+ if(!c){alert('Enter the item code.');return}
+ if(!DB){
+  var it=find(c);
+  if(!it){alert('Code not found. Check the code under the QR on the keychain.');return}
+  if(it.status!='registered'){alert('This item already has a report.');return}
+  it.report=r;it.status='found';save();fst={code:c,name:it.name,ok:false,owner:false};render();return
+ }
+ api('items/'+c).then(function(v){
+  if(!v){alert('Code not found. Check the code under the QR on the keychain.');return}
+  return api('reports/'+c,'PUT',r).then(function(){fst={code:c,name:v.name,ok:false,owner:false};render()},function(){alert('This item already has a report.')})
+ }).catch(netErr)
+}
+function verify(c){
+ var it=find(c),v=$('v'+c).value.trim().toLowerCase(),t=tr[c]||{n:0,u:0};
+ if(Date.now()<t.u){alert('Too many wrong tries. Wait one minute.');return}
+ if(v==it.a){it.verified=true;save();render()}
+ else{t.n++;if(t.n>=5){t.n=0;t.u=Date.now()+60000}tr[c]=t;alert('That answer does not match. Try again.')}
+}
+function ownerConfirm(c){
+ var it=find(c);it.ownerOk=true;
+ if(DB)api('done/'+c+'/owner','PUT',true).catch(function(){});
+ if(it.finderOk)it.status='returned';
+ save();render()
+}
+function finderConfirm(){
+ fst.ok=true;
+ if(DB)api('done/'+fst.code+'/finder','PUT',true).catch(function(){});
+ else{var it=find(fst.code);if(it){it.finderOk=true;if(it.ownerOk)it.status='returned';save()}}
+ render()
+}
+function del(c){if(confirm('Delete this item?')){items=items.filter(function(i){return i.code!=c});save();render()}}
+function typing(){var a=document.activeElement;return a&&(a.tagName=='INPUT'||a.tagName=='TEXTAREA')}
+function poll(){
+ if(!DB)return;
+ var ch=false,ps=[];
+ items.forEach(function(it){
+  if(it.status=='returned')return;
+  if(!it.report)ps.push(api('reports/'+it.code).then(function(r){if(r){it.report=r;it.status='found';ch=true}}));
+  else if(!it.finderOk)ps.push(api('done/'+it.code+'/finder').then(function(v){if(v){it.finderOk=true;if(it.ownerOk)it.status='returned';ch=true}}))
+ });
+ if(fst&&!fst.owner)ps.push(api('done/'+fst.code+'/owner').then(function(v){if(v){fst.owner=true;ch=true}}));
+ Promise.all(ps.map(function(p){return p.catch(function(){})})).then(function(){if(ch){save();if(!typing())render()}})
+}
+function owner(){
+ var h='<div class="card"><b>Register an item</b>'+
+ '<label>Item name</label><input id="n" placeholder="e.g. Hostel room keys">'+
+ '<label>Your name</label><input id="o">'+
+ '<label>Your private contact (stays on this phone, never shown to the finder)</label><input id="c" placeholder="Phone or email">'+
+ '<label>Verification question (only you know)</label><input id="q" placeholder="e.g. Name of the keychain charm?">'+
+ '<label>Answer</label><input id="a">'+
+ '<button class="btn" onclick="addItem()">Register &amp; create QR</button></div>';
+ if(!items.length)h+='<p class="note">No items yet. Register your first item above.</p>';
+ items.forEach(function(it){
+  h+='<div class="card"><div class="row"><div><b>'+esc(it.name)+'</b><br><span class="note">Code: '+it.code+'</span><br><span class="pill '+it.status+'">'+it.status.toUpperCase()+'</span></div><div class="qr" id="qr'+it.code+'"></div></div>';
+  if(it.report){
+   h+='<div class="msg">🔔 <b>Lost-item alert!</b> Someone reported your item ('+esc(it.report.time)+').';
+   if(!it.verified){
+    h+='<br><span class="note">Verify you are the owner to see the details:</span><br><b>'+esc(it.q)+'</b><input id="v'+it.code+'" style="margin-top:6px"><button class="btn" onclick="verify(\''+it.code+'\')">Verify ownership</button>'
+   }else{
+    h+='<br>Message: '+esc(it.report.msg)+'<br>Finder contact: '+(esc(it.report.contact)||'<i>none given</i>')+'<br><span class="priv">✔ Ownership verified</span>';
+    if(it.status!='returned')h+='<button class="btn alt" '+(it.ownerOk?'disabled':'')+' onclick="ownerConfirm(\''+it.code+'\')">'+(it.ownerOk?'You confirmed. Waiting for finder':'I got my item back')+'</button>'
+   }
+   h+='</div>'
+  }
+  if(it.status=='returned')h+='<p class="priv">🎉 Return confirmed by both sides.</p>';
+  h+='<button class="btn alt" onclick="del(\''+it.code+'\')">Delete</button></div>'
+ });
+ return h
+}
+function finder(){
+ if(fst){
+  var own=DB?fst.owner:(find(fst.code)||{}).ownerOk,h='<div class="card"><b>Thank you! ✅</b><p>Your report for <b>'+esc(fst.name)+'</b> is saved for the owner. They will see it the next time they open the app. Their personal details stay private.</p>';
+  if(own&&fst.ok)h+='<p class="priv">🎉 Return confirmed by both sides.</p>';
+  else h+='<button class="btn" '+(fst.ok?'disabled':'')+' onclick="finderConfirm()">'+(fst.ok?'Confirmed. Waiting for owner':'I returned the item')+'</button>';
+  return h+'<button class="btn alt" onclick="fst=null;render()">Report another</button></div>'
+ }
+ return '<div class="card"><b>Report a found item</b><p class="note">Scan the QR on the keychain (or type the code under it). You will not see any of the owner’s private details.</p>'+
+ '<label>Item code</label><input id="fc" placeholder="KL-XXXXXX" style="text-transform:uppercase">'+
+ '<label>Message to owner</label><textarea id="fm" rows="3" placeholder="Where did you find it?"></textarea>'+
+ '<label>Your contact (optional)</label><input id="fp">'+
+ '<button class="btn" onclick="report()">Report found item</button></div>'
+}
+function render(){
+ var b=DB?'':'<div class="banner">Demo mode: no server is set, so reports only work on this phone.</div>';
+ $('app').innerHTML=b+(cur=='owner'?owner():finder());
+ if(cur=='owner'&&window.QRCode)items.forEach(function(it){var e=$('qr'+it.code);if(e)try{new QRCode(e,{text:location.href.split('#')[0]+'#'+it.code,width:110,height:110,correctLevel:QRCode.CorrectLevel.M})}catch(x){}})
+}
+render();
+(function(){var h=location.hash.slice(1).toUpperCase();if(/^KL-[A-Z2-9]{6}$/.test(h)){tab('finder');$('fc').value=h}})();
+setInterval(poll,15000);poll();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
+</script>
+</body>
+</html>
