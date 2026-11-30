@@ -46,7 +46,7 @@ input,textarea{width:100%;padding:11px;border:1px solid var(--line);border-radiu
 <script>
 // Firebase Realtime Database ka URL yahan paste karein, e.g. 'https://myapp-default-rtdb.firebaseio.com'
 // Khali chhorein to app sirf ek phone par demo mode me chalegi.
-var DB='';
+var DB='https://keeplink-fef34-default-rtdb.firebaseio.com';
 var items=[],cur='owner',fst=null,tr={};
 try{items=JSON.parse(localStorage.getItem('kl_items')||'[]')}catch(e){items=[]}
 function save(){try{localStorage.setItem('kl_items',JSON.stringify(items))}catch(e){}}
