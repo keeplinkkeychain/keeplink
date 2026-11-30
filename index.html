@@ -158,7 +158,50 @@ function render(){
 render();
 (function(){var h=location.hash.slice(1).toUpperCase();if(/^KL-[A-Z2-9]{6}$/.test(h)){tab('finder');$('fc').value=h}})();
 setInterval(poll,15000);poll();
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){}); // ===== Found Items feature =====
+var myOpen=[];try{myOpen=JSON.parse(localStorage.getItem('kl_open')||'[]')}catch(e){myOpen=[]}
+function saveOpen(){try{localStorage.setItem('kl_open',JSON.stringify(myOpen))}catch(e){}}
+function openTab(){
+ if(!DB)return '<div class="card">Is feature ke liye database (DB) set hona zaroori hai.</div>';
+ var h='<div class="card"><b>Found something without a code?</b><p class="note">Cheez ka naam aur jagah likhein. Poori nishani sirf apne paas rakhein.</p>'+
+ '<label>Item name</label><input id="on" placeholder="e.g. Black wallet">'+
+ '<label>Where found</label><input id="ow">'+
+ '<label>Secret detail (sirf is phone par rahegi)</label><input id="os" placeholder="e.g. andar neeli pen thi">'+
+ '<button class="btn" onclick="postOpen()">Post found item</button></div>';
+ h+=myOpen.map(function(m){return '<div id="m'+m.id+'"></div>'}).join('');
+ return h+'<p><b>Sab found items</b></p><div id="ol"><p class="note">Loading...</p></div>'
+}
+function postOpen(){
+ var n=$('on').value.trim(),w=$('ow').value.trim(),s=$('os').value.trim();
+ if(!n||!w){alert('Item name aur jagah zaroori hain.');return}
+ api('open','POST',{name:n,place:w,t:Date.now()}).then(function(r){myOpen.push({id:r.name,name:n,secret:s});saveOpen();render()}).catch(netErr)
+}
+function loadOpen(){
+ api('open').then(function(d){
+  var h='',ks=Object.keys(d||{}).reverse();
+  if(!ks.length)h='<p class="note">Abhi koi item nahi.</p>';
+  ks.forEach(function(k){var v=d[k];h+='<div class="card"><b>'+esc(v.name)+'</b><br><span class="note">Jagah: '+esc(v.place)+'</span><button class="btn alt" onclick="claim(\''+k+'\')">Ye meri hai</button></div>'});
+  $('ol').innerHTML=h
+ }).catch(function(){$('ol').innerHTML='<p class="note">List load nahi hui.</p>'})
+}
+function claim(k){
+ var p=prompt('Apni nishani likhein (jo sirf aap ko pata ho):');if(!p)return;
+ var c=prompt('Apna contact (phone ya email):');if(!c)return;
+ api('claims/'+k,'POST',{proof:p,contact:c,t:Date.now()}).then(function(){alert('Bhej diya gaya. Finder aap se rabta karega.')}).catch(netErr)
+}
+function loadMine(){
+ myOpen.forEach(function(m){
+  api('claims/'+m.id).then(function(d){
+   var ks=Object.keys(d||{}),h='<div class="card"><b>Meri post: '+esc(m.name)+'</b><br><span class="note">Meri secret detail: '+esc(m.secret||'-')+'</span>';
+   if(!ks.length)h+='<p class="note">Abhi kisi ne dawa nahi kiya.</p>';
+   ks.forEach(function(k){var c=d[k];h+='<div class="msg">Nishani: '+esc(c.proof)+'<br>Contact: '+esc(c.contact)+'</div>'});
+   var e=$('m'+m.id);if(e)e.innerHTML=h+'</div>'
+  }).catch(function(){})
+ })
+}
+var _r=render;render=function(){if(cur!='open')return _r();$('app').innerHTML=openTab();if(DB){loadOpen();loadMine()}};
+var _t=tab;tab=function(t){_t(t);$('t-open').className=t=='open'?'on':''};
+var nb=document.createElement('button');nb.id='t-open';nb.textContent='Found Items';nb.onclick=function(){tab('open')};document.querySelector('nav').appendChild(nb);
 </script>
 </body>
 </html>
