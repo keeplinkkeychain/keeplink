@@ -201,7 +201,91 @@ function loadMine(){
 }
 var _r=render;render=function(){if(cur!='open')return _r();$('app').innerHTML=openTab();if(DB){loadOpen();loadMine()}};
 var _t=tab;tab=function(t){_t(t);$('t-open').className=t=='open'?'on':''};
-var nb=document.createElement('button');nb.id='t-open';nb.textContent='Found Items';nb.onclick=function(){tab('open')};document.querySelector('nav').appendChild(nb);
+var nb=document.createElement('button');nb.id='t-open';nb.textContent='Found Items';nb.onclick=function(){tab('open')};document.querySelector('nav').appendChild(nb);// ===== Photo upload + Home dashboard =====
+var PIC='https://script.google.com/macros/s/AKfycbzRgYJ8JBRMAmlGbjP5t_t8cvCVXX_wBwLdSiMnMMDd1F0AuIkxzorvlg9U24FY8Aubnw/exec';
+(function(){var s=document.createElement('style');s.textContent='.stats{display:flex;gap:8px;margin-top:8px}.stats div{flex:1;text-align:center;background:var(--bg);border-radius:10px;padding:10px 4px}.stats b{display:block;font-size:22px}.stats span{font-size:12px;color:var(--mute)}.bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:10px}.bar i{display:block;height:100%;background:var(--ok)}.ph{width:100%;max-height:220px;object-fit:cover;border-radius:10px;margin-bottom:8px}';document.head.appendChild(s)})();
+function pic(u){return /^https:\/\/drive\.google\.com\//.test(u||'')?'<img class="ph" loading="lazy" referrerpolicy="no-referrer" src="'+esc(u)+'">':''}
+function g(p){return fetch(DB+'/'+p).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})}
+function shrink(f,cb){
+ var r=new FileReader();
+ r.onload=function(){var im=new Image();
+  im.onload=function(){var s=Math.min(1,900/Math.max(im.width,im.height)),c=document.createElement('canvas');
+   c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);
+   c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+   cb(c.toDataURL('image/jpeg',0.7).split(',')[1])};
+  im.onerror=function(){cb(null)};im.src=r.result};
+ r.onerror=function(){cb(null)};r.readAsDataURL(f)
+}
+function upPic(f){return new Promise(function(res,rej){shrink(f,function(b){
+ if(!b)return rej(new Error('img'));
+ fetch(PIC,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({name:'kl-'+Date.now()+'.jpg',mime:'image/jpeg',data:b})})
+ .then(function(r){return r.json()}).then(function(j){j&&j.url?res(j.url):rej(new Error('up'))}).catch(rej)})})}
+openTab=function(){
+ if(!DB)return '<div class="card">Is feature ke liye database (DB) set hona zaroori hai.</div>';
+ var h='<div class="card"><b>Found something without a code?</b><p class="note">Cheez ka naam, jagah aur photo dein. Poori nishani sirf apne paas rakhein.</p>'+
+ '<label>Item name</label><input id="on" placeholder="e.g. Black wallet">'+
+ '<label>Where found</label><input id="ow">'+
+ '<label>Photo (optional)</label><input id="op" type="file" accept="image/*">'+
+ '<label>Secret detail (sirf is phone par rahegi)</label><input id="os" placeholder="e.g. andar neeli pen thi">'+
+ '<button class="btn" id="pb" onclick="postOpen()">Post found item</button></div>';
+ h+=myOpen.map(function(m){return '<div id="m'+m.id+'"></div>'}).join('');
+ return h+'<p><b>Sab found items</b></p><div id="ol"><p class="note">Loading...</p></div>'
+};
+postOpen=function(){
+ var n=$('on').value.trim(),w=$('ow').value.trim(),s=$('os').value.trim(),f=$('op').files[0],b=$('pb');
+ if(!n||!w){alert('Item name aur jagah zaroori hain.');return}
+ var go=function(u){var o={name:n,place:w,t:Date.now()};if(u)o.photo=u;
+  api('open','POST',o).then(function(r){myOpen.push({id:r.name,name:n,secret:s});saveOpen();render()}).catch(netErr)};
+ if(!f)return go('');
+ b.disabled=true;b.textContent='Photo upload ho rahi hai...';
+ upPic(f).then(go).catch(function(){b.disabled=false;b.textContent='Post found item';alert('Photo upload nahi hui. Dobara try karein.')})
+};
+loadOpen=function(){
+ api('open').then(function(d){
+  var h='',ks=Object.keys(d||{}).reverse();
+  if(!ks.length)h='<p class="note">Abhi koi item nahi.</p>';
+  ks.forEach(function(k){var v=d[k],r=v.status=='returned';
+   h+='<div class="card">'+pic(v.photo)+'<div class="row"><b>'+esc(v.name||'Item')+'</b><span class="pill '+(r?'returned':'found')+'">'+(r?'RETURNED':'PENDING')+'</span></div><span class="note">Jagah: '+esc(v.place||'-')+'</span>'+(r?'':'<button class="btn alt" onclick="claim(\''+k+'\')">Ye meri hai</button>')+'</div>'});
+  $('ol').innerHTML=h
+ }).catch(function(){$('ol').innerHTML='<p class="note">List load nahi hui.</p>'})
+};
+loadMine=function(){
+ myOpen.forEach(function(m){
+  Promise.all([api('claims/'+m.id),api('open/'+m.id)]).then(function(x){
+   var d=x[0],p=x[1]||{},ks=Object.keys(d||{}),rt=p.status=='returned',
+   h='<div class="card"><b>Meri post: '+esc(m.name)+'</b> <span class="pill '+(rt?'returned':'found')+'">'+(rt?'RETURNED':'PENDING')+'</span><br><span class="note">Meri secret detail: '+esc(m.secret||'-')+'</span>';
+   if(!ks.length)h+='<p class="note">Abhi kisi ne dawa nahi kiya.</p>';
+   ks.forEach(function(k){var c=d[k];h+='<div class="msg">Nishani: '+esc(c.proof)+'<br>Contact: '+esc(c.contact)+'</div>'});
+   if(!rt)h+='<button class="btn alt" onclick="markBack(\''+m.id+'\')">Cheez return ho gayi ✅</button>';
+   var e=$('m'+m.id);if(e)e.innerHTML=h+'</div>'
+  }).catch(function(){})
+ })
+};
+function markBack(id){api('open/'+id,'PATCH',{status:'returned'}).then(render).catch(netErr)}
+function homeV(){
+ var a=items.length,p=items.filter(function(i){return i.status=='found'}).length,r=items.filter(function(i){return i.status=='returned'}).length;
+ return '<div class="card"><b>Meri performance</b><div class="stats"><div><b>'+a+'</b><span>Registered</span></div><div><b>'+p+'</b><span>Pending</span></div><div><b>'+r+'</b><span>Returned</span></div></div></div>'+
+ '<div class="card"><b>Sab ki performance</b><div id="hs"><p class="note">Loading...</p></div></div>'+
+ '<p><b>Found items ki list</b></p><div id="hl"></div>'
+}
+function loadHome(){
+ if(!DB){$('hs').innerHTML='<p class="note">Database set nahi hai.</p>';return}
+ Promise.all([g('items.json'),g('reports.json?shallow=true'),g('done.json'),g('open.json')]).then(function(x){
+  var it=x[0]||{},rp=x[1]||{},dn=x[2]||{},op=x[3]||{},L=[];
+  Object.keys(rp).forEach(function(c){var d=dn[c]||{},v=it[c]||{};L.push({n:v.name||'Item',ok:!!(d.owner&&d.finder),t:v.t||0,coded:1})});
+  Object.keys(op).forEach(function(k){var v=op[k];L.push({n:v.name||'Item',ok:v.status=='returned',t:v.t||0,place:v.place,photo:v.photo})});
+  L.sort(function(a,b){return b.t-a.t});
+  var n=L.length,r=L.filter(function(i){return i.ok}).length,pc=n?Math.round(r*100/n):0;
+  if(cur!='home'||!$('hs'))return;
+  $('hs').innerHTML='<div class="stats"><div><b>'+n+'</b><span>Found</span></div><div><b>'+(n-r)+'</b><span>Pending</span></div><div><b>'+r+'</b><span>Returned</span></div></div><div class="bar"><i style="width:'+pc+'%"></i></div><p class="note">'+pc+'% wapas mil chuki hain. Registered keychains: '+Object.keys(it).length+'</p>';
+  $('hl').innerHTML=L.length?L.slice(0,30).map(function(i){return '<div class="card">'+pic(i.photo)+'<div class="row"><b>'+esc(i.n)+'</b><span class="pill '+(i.ok?'returned':'found')+'">'+(i.ok?'RETURNED':'PENDING')+'</span></div>'+(i.place?'<span class="note">Jagah: '+esc(i.place)+'</span>':'')+(!i.ok&&i.coded?'<span class="note">Abhi owner tak deliver nahi hui.</span>':'')+'</div>'}).join(''):'<p class="note">Abhi koi found item nahi.</p>'
+ }).catch(function(){if($('hs'))$('hs').innerHTML='<p class="note">Data load nahi hua. Internet ya Firebase rules check karein.</p>'})
+}
+var _r2=render;render=function(){if(cur!='home')return _r2();$('app').innerHTML=homeV();loadHome()};
+var _t2=tab;tab=function(t){_t2(t);$('t-home').className=t=='home'?'on':''};
+var hb=document.createElement('button');hb.id='t-home';hb.textContent='Home';hb.onclick=function(){tab('home')};
+var nv=document.querySelector('nav');nv.insertBefore(hb,nv.firstChild);
+if(!location.hash)tab('home');
 </script>
 </body>
 </html>
