@@ -286,6 +286,20 @@ var _t2=tab;tab=function(t){_t2(t);$('t-home').className=t=='home'?'on':''};
 var hb=document.createElement('button');hb.id='t-home';hb.textContent='Dashboard';hb.onclick=function(){tab('home')};
 var nv=document.querySelector('nav');nv.insertBefore(hb,nv.firstChild);
 if(!location.hash)tab('home');
+ // ===== Email notification =====
+function klCall(o){try{fetch(PIC,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(o)}).catch(function(){})}catch(e){}}
+var _api=api;
+api=function(p,m,b){
+ var pr=_api(p,m,b);
+ if(m==='PUT'&&/^items\/KL-/.test(p)){
+  var em=(($('c')||{}).value||'').trim();
+  if(em.indexOf('@')>0)pr.then(function(){klCall({action:'register',code:p.slice(6),email:em})}).catch(function(){});
+ }
+ if(m==='PUT'&&/^reports\//.test(p)){
+  pr.then(function(){klCall({action:'notify',code:p.slice(8)})}).catch(function(){});
+ }
+ return pr;
+};
 </script>
 </body>
 </html>
